@@ -1,3 +1,8 @@
+/*
+ * Copyright 2026 arthoolbox-c contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #pragma once
 
 #include <stdbool.h>
@@ -168,7 +173,7 @@ double atb_Ratio_Tof64(struct atb_Ratio ratio) ATB_PUBLIC;
  *        intermediate results never overflow, so the returned value does not
  *        depend on the order of the operations.
  *
- *  \param[in] ratio Ratio we wish to aplly
+ *  \param[in] ratio Ratio we wish to apply
  *  \param[in] value Value we wish to transform using ratio
  *  \param[out] dest Ptr to the value where the result is stored
  *
@@ -275,10 +280,10 @@ bool atb_Ratio_Compare(struct atb_Ratio lhs, struct atb_Ratio rhs,
 /**
  * \returns bool True when \a lhs is [Eq, Ne, Lt, Gt, Le, Ge] than \a rhs.
  *
- * \param[in] lhs, rhs timespec we wish to compare
+ * \param[in] lhs, rhs ratio we wish to compare
  *
- * \warning Also returns FALSE when the comparison canno't be performed due to
- *          overflows/undeflows
+ * \warning Also returns FALSE when the comparison cannot be performed due to
+ *          overflows/underflows
  *
  * \note
  * \li Eq = Equals (lhs == rhs)
