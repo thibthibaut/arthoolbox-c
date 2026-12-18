@@ -232,6 +232,9 @@ bool atb_Ratio_Reduce(struct atb_Ratio ratio,
  *  \returns True when the computation succeed. False when computing this new
  *           ratio would OVERFLOWS/UNDERFLOWS the underlying integer type, or
  *           when the computation is undefined (see notes above).
+ *
+ *  \note The result is reduced (e.g. 2/4 is stored as 1/2) before being
+ *        stored in dest. (Div inherits this from Mul.)
  */
 bool atb_Ratio_Add(struct atb_Ratio lhs, struct atb_Ratio rhs,
                    struct atb_Ratio *const dest) ATB_PUBLIC;

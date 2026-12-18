@@ -164,9 +164,9 @@ bool atb_Ratio_Add(struct atb_Ratio lhs, struct atb_Ratio rhs,
   bool success = Ratio_SameDenominator(&lhs, &rhs) &&
                  atb_Add_Safely_u32(lhs.num, rhs.num, &(lhs.num));
 
-  /* Only assign if it succeeded */
+  /* Only assign (reduced) if it succeeded */
   if (success) {
-    *dest = lhs;
+    success = atb_Ratio_Reduce(lhs, dest);
   }
 
   return success;
@@ -180,9 +180,9 @@ bool atb_Ratio_Sub(struct atb_Ratio lhs, struct atb_Ratio rhs,
   bool success = Ratio_SameDenominator(&lhs, &rhs) &&
                  atb_Sub_Safely_u32(lhs.num, rhs.num, &(lhs.num));
 
-  /* Only assign if it succeeded */
+  /* Only assign (reduced) if it succeeded */
   if (success) {
-    *dest = lhs;
+    success = atb_Ratio_Reduce(lhs, dest);
   }
 
   return success;
@@ -196,7 +196,7 @@ bool atb_Ratio_Mul(struct atb_Ratio lhs, struct atb_Ratio rhs,
                  atb_Mul_Safely_u32(lhs.den, rhs.den, &(lhs.den));
 
   if (success) {
-    *dest = lhs;
+    success = atb_Ratio_Reduce(lhs, dest);
   }
 
   return success;
