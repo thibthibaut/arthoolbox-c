@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stddef.h> /* NULL */
 
+#include "internal/macro.h" /* ATB_INTERNAL_TYPEOF */
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
@@ -289,6 +291,16 @@ static inline void atb_List_Pop(struct atb_List *const node);
  *  \note Complexity: O(n)
  *  \note Use the parent data struct as iterator
  *
+ *  \note The parent type is recovered from \a entry_it with
+ *        ATB_INTERNAL_TYPEOF: C23 'typeof' when available, otherwise the
+ *        GNU '__typeof__' alternate keyword (accepted by GCC/Clang even in
+ *        strict '-std=c11'/'-std=c++17' mode).  Recovering the type without
+ *        any 'typeof' is not possible in C11/C++17 without changing this
+ *        macro's signature.
+ *
+ *  \warning Pre-C23, this macro therefore requires '__typeof__' (GCC/Clang):
+ *           it is NOT available on MSVC in C11/C17 or C++17 mode.
+ *
  *  \note Empty list: when the list is empty, (list_head)->next == list_head,
  *        so the initial atb_List_Entry() forms a pointer outside of any
  *        object (technically UB, a property inherited from the Linux kernel
@@ -297,12 +309,12 @@ static inline void atb_List_Pop(struct atb_List *const node);
  *        dereferenced. After the loop, entry_it holds an invalid pointer
  *        that must not be used.
  */
-#define atb_List_ForEachEntry(entry_it, member, list_head)                     \
-  for ((entry_it) =                                                            \
-           atb_List_Entry((list_head)->next, __typeof__(*(entry_it)), member); \
-       (&(entry_it)->member) != (list_head);                                   \
-       (entry_it) = atb_List_Entry((entry_it)->member.next,                    \
-                                   __typeof__(*(entry_it)), member))
+#define atb_List_ForEachEntry(entry_it, member, list_head)                    \
+  for ((entry_it) = atb_List_Entry((list_head)->next,                         \
+                                   ATB_INTERNAL_TYPEOF(*(entry_it)), member); \
+       (&(entry_it)->member) != (list_head);                                  \
+       (entry_it) = atb_List_Entry((entry_it)->member.next,                   \
+                                   ATB_INTERNAL_TYPEOF(*(entry_it)), member))
 
 /**
  *  \brief Backward iterate (using ->prev) over the double linked list
