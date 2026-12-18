@@ -67,6 +67,75 @@ TEST(AtbRatioTest, APPLY) {
         {k_max, 1}, (std::numeric_limits<decltype(v)>::max() / k_max) + 1,
         &(v)));
     EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // Issue #5: multiply-first floor semantics with exact overflow detection.
+    // floor(5 * 3 / 2) == 7 (divide-first would give floor(5 / 2) * 3 == 6).
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u64({3, 2}, 5, &(v)));
+    EXPECT_EQ(v, 7);
+
+    // Issue #5 repro: floor(UINT64_MAX * 3 / 2) overflows uint64_t.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_FALSE(atb_Ratio_Apply_u64(
+        {3, 2}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // floor(UINT64_MAX * 3 / 4) == 13835058055282163711 fits and must be
+    // computed exactly (the old divide-first fallback returned
+    // floor(UINT64_MAX / 4) * 3 == 13835058055282163709).
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u64(
+        {3, 4}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, 13835058055282163711ULL);
+
+    // The true result (2^64) overflows uint64_t; the old divide-first
+    // fallback computed floor(value / 2) * 3 == UINT64_MAX and returned true,
+    // masking the overflow.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_FALSE(atb_Ratio_Apply_u64({3, 2}, 12297829382473034411ULL, &(v)));
+    EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // Largest value whose result still fits: floor(value * 3 / 2) ==
+    // UINT64_MAX exactly.
+    v = 0;
+    EXPECT_TRUE(atb_Ratio_Apply_u64({3, 2}, 12297829382473034410ULL, &(v)));
+    EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // Non-reduced ratios must behave exactly like their reduced form.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u64(
+        {6, 8}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, 13835058055282163711ULL);
+
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_FALSE(atb_Ratio_Apply_u64({6, 4}, 12297829382473034411ULL, &(v)));
+    EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // num/den near UINT32_MAX with value == UINT64_MAX.
+    v = 0;
+    EXPECT_TRUE(atb_Ratio_Apply_u64(
+        {k_max, k_max}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    v = 0;
+    EXPECT_TRUE(atb_Ratio_Apply_u64(
+        {k_max - 1, k_max}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, 18446744069414584318ULL);
+
+    v = 0;
+    EXPECT_FALSE(atb_Ratio_Apply_u64(
+        {k_max, k_max - 1}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, 0);
+
+    // num == 0 and value == 0 always yield 0, whatever the other operand.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u64(
+        {0, k_max}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, 0);
+
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u64({k_max, 1}, 0, &(v)));
+    EXPECT_EQ(v, 0);
   }
 
   {
@@ -112,6 +181,32 @@ TEST(AtbRatioTest, APPLY) {
         {k_max, 1}, (std::numeric_limits<decltype(v)>::max() / k_max) + 1,
         &(v)));
     EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // Issue #5: floor(5 * 3 / 2) == 7 (multiply-first floor semantics).
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u32({3, 2}, 5, &(v)));
+    EXPECT_EQ(v, 7);
+
+    // floor(UINT32_MAX * 3 / 4) == 3221225471 (the old divide-first fallback
+    // returned floor(UINT32_MAX / 4) * 3 == 3221225469).
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u32(
+        {3, 4}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, 3221225471U);
+
+    // The true result (4294967296) overflows uint32_t; the old divide-first
+    // fallback returned floor(value / 2) * 3 == UINT32_MAX with success,
+    // masking the overflow.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_FALSE(atb_Ratio_Apply_u32({3, 2}, 2863311531U, &(v)));
+    EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // value < den while value * num overflows uint32_t: the old divide-first
+    // fallback computed (value / den) * num == 0 and returned true with
+    // dest == 0. floor(3000000 * 2000000000 / 3000000000) == 2000000.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u32({2000000000U, 3000000000U}, 3000000, &(v)));
+    EXPECT_EQ(v, 2000000);
   }
 
   {
@@ -157,6 +252,25 @@ TEST(AtbRatioTest, APPLY) {
         {k_max, 1}, (std::numeric_limits<decltype(v)>::max() / k_max) + 1,
         &(v)));
     EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // Issue #5: floor(5 * 3 / 2) == 7 (multiply-first floor semantics).
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u16({3, 2}, 5, &(v)));
+    EXPECT_EQ(v, 7);
+
+    // floor(UINT16_MAX * 3 / 2) == 98302 overflows uint16_t.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_FALSE(atb_Ratio_Apply_u16(
+        {3, 2}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // floor(UINT16_MAX * 100000 / 200000) == 32767; the old divide-first
+    // fallback computed (value / den) * num == 0 and returned true with
+    // dest == 0.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u16(
+        {100000, 200000}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, 32767);
   }
 
   {
@@ -202,6 +316,25 @@ TEST(AtbRatioTest, APPLY) {
         {k_max, 1}, (std::numeric_limits<decltype(v)>::max() / k_max) + 1,
         &(v)));
     EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // Issue #5: floor(5 * 3 / 2) == 7 (multiply-first floor semantics).
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u8({3, 2}, 5, &(v)));
+    EXPECT_EQ(v, 7);
+
+    // floor(UINT8_MAX * 3 / 2) == 382 overflows uint8_t.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_FALSE(atb_Ratio_Apply_u8(
+        {3, 2}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, std::numeric_limits<decltype(v)>::max());
+
+    // floor(UINT8_MAX * 20000000 / 40000000) == 127; the old divide-first
+    // fallback computed (value / den) * num == 0 and returned true with
+    // dest == 0.
+    v = std::numeric_limits<decltype(v)>::max();
+    EXPECT_TRUE(atb_Ratio_Apply_u8(
+        {20000000, 40000000}, std::numeric_limits<decltype(v)>::max(), &(v)));
+    EXPECT_EQ(v, 127);
   }
 }
 
