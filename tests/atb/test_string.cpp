@@ -1,3 +1,6 @@
+// Copyright 2026 arthoolbox-c contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -48,17 +51,20 @@ TEST(AtbStringTest, GetIntBase) {
   EXPECT_EQ(base, K_ATB_INT_DEC);
   EXPECT_EQ(ToSv(remaining), "12378"sv);
 
+  // 'remaining' is always the digits only: any leading sign and base prefix
+  // are stripped (a contiguous view cannot keep the sign while removing a
+  // prefix located between the sign and the digits)
   EXPECT_TRUE(atb_String_GetIntBase(atb_StrView_From_StrLiteral("-12"), &base,
                                     &remaining, &err))
       << err;
   EXPECT_EQ(base, K_ATB_INT_DEC);
-  EXPECT_EQ(ToSv(remaining), "-12"sv);
+  EXPECT_EQ(ToSv(remaining), "12"sv);
 
   EXPECT_TRUE(atb_String_GetIntBase(atb_StrView_From_StrLiteral("+42"), &base,
                                     &remaining, &err))
       << err;
   EXPECT_EQ(base, K_ATB_INT_DEC);
-  EXPECT_EQ(ToSv(remaining), "+42"sv);
+  EXPECT_EQ(ToSv(remaining), "42"sv);
 
   // Hexadecimal
   EXPECT_TRUE(atb_String_GetIntBase(atb_StrView_From_StrLiteral("0x12378"),
@@ -78,6 +84,12 @@ TEST(AtbStringTest, GetIntBase) {
       << err;
   EXPECT_EQ(base, K_ATB_INT_HEX);
   EXPECT_EQ(ToSv(remaining), "FF"sv);
+
+  EXPECT_TRUE(atb_String_GetIntBase(atb_StrView_From_StrLiteral("+0b101"),
+                                    &base, &remaining, &err))
+      << err;
+  EXPECT_EQ(base, K_ATB_INT_BIN);
+  EXPECT_EQ(ToSv(remaining), "101"sv);
 
   // Octal
   EXPECT_TRUE(atb_String_GetIntBase(atb_StrView_From_StrLiteral("0777"), &base,
@@ -133,13 +145,6 @@ TEST(AtbStringTest, GetIntBase) {
 /*****************************************************************************/
 
 TEST(AtbStringDeathTest, IntWidthAndFromInt) {
-  char str[50];
-  const atb_StrSpan dest = atb_AnySpan_From_Array(str);
-
-  EXPECT_DEBUG_DEATH(atb_String_IntWidth_u(123, 37), "IntBase_IsValid");
-  EXPECT_DEBUG_DEATH(atb_String_IntWidth_u(123, 1), "IntBase_IsValid");
-  EXPECT_DEBUG_DEATH(atb_String_IntWidth_i(-123, -1), "IntBase_IsValid");
-
   EXPECT_DEBUG_DEATH(
       atb_String_FromInt_u(123, K_ATB_INT_DEC, K_ATB_ANYSPAN_INVALID, nullptr,
                            K_ATB_ERROR_IGNORED),
@@ -148,16 +153,58 @@ TEST(AtbStringDeathTest, IntWidthAndFromInt) {
       atb_String_FromInt_i(-123, K_ATB_INT_DEC, K_ATB_ANYSPAN_INVALID, nullptr,
                            K_ATB_ERROR_IGNORED),
       "IsValid");
+}
 
-  EXPECT_DEBUG_DEATH(
-      atb_String_FromInt_u(12345, 37, dest, nullptr, K_ATB_ERROR_IGNORED),
-      "IntBase_IsValid");
-  EXPECT_DEBUG_DEATH(
-      atb_String_FromInt_u(12345, 1, dest, nullptr, K_ATB_ERROR_IGNORED),
-      "IntBase_IsValid");
-  EXPECT_DEBUG_DEATH(
-      atb_String_FromInt_i(12345, -1, dest, nullptr, K_ATB_ERROR_IGNORED),
-      "IntBase_IsValid");
+TEST(AtbStringTest, InvalidBase) {
+  // The base precondition is checked at runtime (not only via assert), so
+  // release (NDEBUG) builds fail cleanly instead of looping forever or
+  // writing out of bounds.
+  char str[50];
+  const atb_StrSpan dest = atb_AnySpan_From_Array(str);
+  atb_Error err;
+
+  // IntWidth_[u|i] return 0 for an invalid base (width is always >= 1
+  // otherwise). Base 1 used to loop forever in release builds.
+  EXPECT_EQ(atb_String_IntWidth_u(123, 37), 0u);
+  EXPECT_EQ(atb_String_IntWidth_u(123, 1), 0u);
+  EXPECT_EQ(atb_String_IntWidth_u(5, 1), 0u);
+  EXPECT_EQ(atb_String_IntWidth_i(-123, -1), 0u);
+
+  // FromInt_[u|i] fail with INVALID_ARGUMENT and write nothing
+  EXPECT_FALSE(atb_String_FromInt_u(12345, 37, dest, nullptr, &err));
+  EXPECT_EQ(err, (atb_Error{K_ATB_ERROR_GENERIC,
+                            K_ATB_ERROR_GENERIC_INVALID_ARGUMENT}));
+  EXPECT_FALSE(atb_String_FromInt_u(12345, 1, dest, nullptr, &err));
+  EXPECT_EQ(err, (atb_Error{K_ATB_ERROR_GENERIC,
+                            K_ATB_ERROR_GENERIC_INVALID_ARGUMENT}));
+  EXPECT_FALSE(atb_String_FromInt_i(12345, -1, dest, nullptr, &err));
+  EXPECT_EQ(err, (atb_Error{K_ATB_ERROR_GENERIC,
+                            K_ATB_ERROR_GENERIC_INVALID_ARGUMENT}));
+
+  // OOB repro from the issue: base 37 with a 2-byte dest used to compute a
+  // base-37 width but write a longer base-36 representation before the
+  // buffer in release builds
+  char tiny[2];
+  const atb_StrSpan small = atb_AnySpan_From_Array(tiny);
+  EXPECT_FALSE(atb_String_FromInt_u(1296, 37, small, nullptr, &err));
+  EXPECT_EQ(err, (atb_Error{K_ATB_ERROR_GENERIC,
+                            K_ATB_ERROR_GENERIC_INVALID_ARGUMENT}));
+
+  // ToInt_[u|i] fail with INVALID_ARGUMENT
+  uintmax_t uvalue = 0u;
+  intmax_t ivalue = 0;
+  EXPECT_FALSE(atb_String_ToInt_u(atb_StrView_From_StrLiteral("123"), 37,
+                                  &uvalue, nullptr, &err));
+  EXPECT_EQ(err, (atb_Error{K_ATB_ERROR_GENERIC,
+                            K_ATB_ERROR_GENERIC_INVALID_ARGUMENT}));
+  EXPECT_FALSE(atb_String_ToInt_i(atb_StrView_From_StrLiteral("123"), 1,
+                                  &ivalue, nullptr, &err));
+  EXPECT_EQ(err, (atb_Error{K_ATB_ERROR_GENERIC,
+                            K_ATB_ERROR_GENERIC_INVALID_ARGUMENT}));
+
+  // Valid bases are unaffected
+  EXPECT_EQ(atb_String_IntWidth_u(123, K_ATB_INT_DEC), 3u);
+  EXPECT_TRUE(atb_String_FromInt_u(123, K_ATB_INT_DEC, dest, nullptr, &err));
 }
 
 TEST(AtbStringTest, IntWidth) {
@@ -280,9 +327,6 @@ TEST(AtbStringDeathTest, ToInt) {
       atb_String_ToInt_u(atb_StrView_From_StrLiteral("1"), K_ATB_INT_DEC,
                          nullptr, nullptr, K_ATB_ERROR_IGNORED),
       "value != NULL");
-  EXPECT_DEBUG_DEATH(atb_String_ToInt_u(atb_StrView_From_StrLiteral("1"), 37,
-                                        &uval, nullptr, K_ATB_ERROR_IGNORED),
-                     "IntBase_IsValid");
 
   EXPECT_DEBUG_DEATH(atb_String_ToInt_i(K_ATB_ANYSPAN_INVALID, K_ATB_INT_DEC,
                                         &ival, nullptr, K_ATB_ERROR_IGNORED),
@@ -291,9 +335,6 @@ TEST(AtbStringDeathTest, ToInt) {
       atb_String_ToInt_i(atb_StrView_From_StrLiteral("1"), K_ATB_INT_DEC,
                          nullptr, nullptr, K_ATB_ERROR_IGNORED),
       "value != NULL");
-  EXPECT_DEBUG_DEATH(atb_String_ToInt_i(atb_StrView_From_StrLiteral("1"), -1,
-                                        &ival, nullptr, K_ATB_ERROR_IGNORED),
-                     "IntBase_IsValid");
 }
 
 TEST(AtbStringTest, ToIntUnsigned) {
@@ -459,6 +500,62 @@ TEST(AtbStringTest, ToIntSigned) {
                                     K_ATB_INT_AUTO, &val, nullptr, &err))
         << "Input: " << bad;
   }
+}
+
+TEST(AtbStringTest, SignedNonDecimalRoundTrip) {
+  /*
+   * Documents the signed non-decimal round-trip asymmetry described in the
+   * atb_String_ToInt_i() note (atb/string.h): in non-decimal bases,
+   * FromInt_i() emits the two's-complement unsigned bit pattern of negative
+   * values, which ToInt_i() rejects with VALUE_TOO_LARGE (the pattern
+   * denotes a magnitude > INTMAX_MAX). ToInt_u() parses it back.
+   */
+  char str[80];
+  const atb_StrSpan dest = atb_AnySpan_From_Array(str);
+  atb_Error err;
+  atb_StrSpan remaining = K_ATB_ANYSPAN_INVALID;
+
+  // Decimal: signed round-trip through ToInt_i works ('-' emitted & parsed)
+  std::fill(std::begin(str), std::end(str), '\0');
+  EXPECT_TRUE(atb_String_FromInt_i(-1, K_ATB_INT_DEC, dest, &remaining, &err))
+      << err;
+  const size_t dec_width = atb_String_IntWidth_i(-1, K_ATB_INT_DEC);
+  intmax_t ival = 0;
+  EXPECT_TRUE(atb_String_ToInt_i(atb_StrView_From(str, dec_width),
+                                 K_ATB_INT_DEC, &ival, nullptr, &err))
+      << err;
+  EXPECT_EQ(ival, -1);
+
+  // Non-decimal (hex): FromInt_i(-1) emits the two's-complement pattern
+  std::fill(std::begin(str), std::end(str), '\0');
+  EXPECT_TRUE(atb_String_FromInt_i(-1, K_ATB_INT_HEX, dest, &remaining, &err))
+      << err;
+  const size_t hex_width = atb_String_IntWidth_i(-1, K_ATB_INT_HEX);
+  const atb_StrView hex_pattern = atb_StrView_From(str, hex_width);
+  EXPECT_EQ(hex_width, sizeof(uintmax_t) * 2u);
+  EXPECT_THAT(ToSv(hex_pattern), testing::Each('F'));
+
+  // ToInt_i rejects the pattern: magnitude overflows intmax_t
+  ival = 77;
+  EXPECT_FALSE(
+      atb_String_ToInt_i(hex_pattern, K_ATB_INT_HEX, &ival, nullptr, &err));
+  EXPECT_EQ(ival, 77);
+  EXPECT_EQ(err, (atb_Error{K_ATB_ERROR_GENERIC,
+                            K_ATB_ERROR_GENERIC_VALUE_TOO_LARGE}));
+
+  // ToInt_u parses it back; bit-casting restores the original negative value
+  uintmax_t uval = 0;
+  EXPECT_TRUE(
+      atb_String_ToInt_u(hex_pattern, K_ATB_INT_HEX, &uval, nullptr, &err))
+      << err;
+  // Portable checks first: the parsed unsigned value is numerically the
+  // modular (well-defined) signed->unsigned conversion of the original value.
+  EXPECT_EQ(uval, std::numeric_limits<uintmax_t>::max());
+  EXPECT_EQ(uval, static_cast<uintmax_t>(intmax_t{-1}));
+  // The unsigned->signed cast below is implementation-defined in C++17 for
+  // out-of-range values; it relies on a two's-complement intmax_t
+  // (well-defined since C++20, universal on all supported targets).
+  EXPECT_EQ(static_cast<intmax_t>(uval), -1);
 }
 
 /*****************************************************************************/

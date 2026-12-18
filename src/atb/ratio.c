@@ -1,3 +1,8 @@
+/*
+ * Copyright 2026 arthoolbox-c contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #include "atb/ratio.h"
 
 #include <assert.h>
@@ -64,16 +69,31 @@ bool atb_Ratio_Apply_u64(struct atb_Ratio ratio, uint64_t value,
   assert(ratio.den != 0);
   assert(dest != NULL);
 
-  bool success = true;
+  /* Compute floor(value * num / den) exactly (multiply-first semantics, like
+   * atb_Ratio_APPLY) and return false iff this true result overflows uint64_t.
+   *
+   * Writing value = q * den + r (q = value / den, r = value % den), the true
+   * result decomposes as:
+   *
+   *   floor(value * num / den) = q * num + floor(r * num / den)
+   *
+   * r * num always fits in uint64_t (r < den <= UINT32_MAX and
+   * num <= UINT32_MAX, so r * num < 2^64). q * num and the final addition are
+   * performed with the _Safely helpers: whenever one of them overflows, the
+   * true result is greater than or equal to that intermediate value and
+   * therefore also overflows uint64_t -- so the failure report is exact (no
+   * wrong value, no masked overflow). No GCD pre-reduction is needed. */
+  const uint64_t num = ratio.num;
+  const uint64_t den = ratio.den;
+  const uint64_t quot = value / den;
+  const uint64_t rem = value % den;
 
-  if (atb_Mul_Safely_u64(value, ratio.num, &(value))) {
-    value /= ratio.den;
-  } else {
-    success = atb_Mul_Safely_u64(value / ratio.den, ratio.num, &(value));
-  }
+  uint64_t result = 0;
+  bool success = atb_Mul_Safely_u64(quot, num, &result) &&
+                 atb_Add_Safely_u64(result, (rem * num) / den, &result);
 
   if (success) {
-    *dest = value;
+    *dest = result;
   }
 
   return success;
@@ -84,16 +104,15 @@ bool atb_Ratio_Apply_u32(struct atb_Ratio ratio, uint32_t value,
   assert(ratio.den != 0);
   assert(dest != NULL);
 
-  bool success = true;
-
-  if (atb_Mul_Safely_u32(value, ratio.num, &(value))) {
-    value /= ratio.den;
-  } else {
-    success = atb_Mul_Safely_u32(value / ratio.den, ratio.num, &(value));
-  }
+  /* Compute floor(value * num / den) exactly (multiply-first semantics, like
+   * atb_Ratio_APPLY). The multiplication is carried out in uint64_t, where
+   * (uint64_t)value * num always fits (two 32-bit operands), so only the
+   * final result can overflow the destination type. */
+  const uint64_t result = ((uint64_t)value * ratio.num) / ratio.den;
+  const bool success = (result <= UINT32_MAX);
 
   if (success) {
-    *dest = value;
+    *dest = (uint32_t)result;
   }
 
   return success;
@@ -101,11 +120,14 @@ bool atb_Ratio_Apply_u32(struct atb_Ratio ratio, uint32_t value,
 
 bool atb_Ratio_Apply_u16(struct atb_Ratio ratio, uint16_t value,
                          uint16_t *const dest) {
-  bool success = atb_Ratio_Apply_u32(ratio, value, &(ratio.num)) &&
-                 (ratio.num <= UINT16_MAX);
+  assert(dest != NULL);
+
+  uint32_t tmp = 0;
+  const bool success =
+      atb_Ratio_Apply_u32(ratio, value, &tmp) && (tmp <= UINT16_MAX);
 
   if (success) {
-    *dest = (uint16_t)ratio.num;
+    *dest = (uint16_t)tmp;
   }
 
   return success;
@@ -113,11 +135,14 @@ bool atb_Ratio_Apply_u16(struct atb_Ratio ratio, uint16_t value,
 
 bool atb_Ratio_Apply_u8(struct atb_Ratio ratio, uint8_t value,
                         uint8_t *const dest) {
-  bool success = atb_Ratio_Apply_u32(ratio, value, &(ratio.num)) &&
-                 (ratio.num <= UINT8_MAX);
+  assert(dest != NULL);
+
+  uint32_t tmp = 0;
+  const bool success =
+      atb_Ratio_Apply_u32(ratio, value, &tmp) && (tmp <= UINT8_MAX);
 
   if (success) {
-    *dest = (uint8_t)ratio.num;
+    *dest = (uint8_t)tmp;
   }
 
   return success;
@@ -125,6 +150,11 @@ bool atb_Ratio_Apply_u8(struct atb_Ratio ratio, uint8_t value,
 
 bool atb_Ratio_Inv(struct atb_Ratio ratio, struct atb_Ratio *const dest) {
   assert(dest != NULL);
+
+  /* Inverting a zero numerator would produce an invalid ratio (den == 0) */
+  if (ratio.num == 0u) {
+    return false;
+  }
 
   dest->num = ratio.den;
   dest->den = ratio.num;
@@ -153,9 +183,9 @@ bool atb_Ratio_Add(struct atb_Ratio lhs, struct atb_Ratio rhs,
   bool success = Ratio_SameDenominator(&lhs, &rhs) &&
                  atb_Add_Safely_u32(lhs.num, rhs.num, &(lhs.num));
 
-  /* Only assign if it succeeded */
+  /* Only assign (reduced) if it succeeded */
   if (success) {
-    *dest = lhs;
+    success = atb_Ratio_Reduce(lhs, dest);
   }
 
   return success;
@@ -169,9 +199,9 @@ bool atb_Ratio_Sub(struct atb_Ratio lhs, struct atb_Ratio rhs,
   bool success = Ratio_SameDenominator(&lhs, &rhs) &&
                  atb_Sub_Safely_u32(lhs.num, rhs.num, &(lhs.num));
 
-  /* Only assign if it succeeded */
+  /* Only assign (reduced) if it succeeded */
   if (success) {
-    *dest = lhs;
+    success = atb_Ratio_Reduce(lhs, dest);
   }
 
   return success;
@@ -185,7 +215,7 @@ bool atb_Ratio_Mul(struct atb_Ratio lhs, struct atb_Ratio rhs,
                  atb_Mul_Safely_u32(lhs.den, rhs.den, &(lhs.den));
 
   if (success) {
-    *dest = lhs;
+    success = atb_Ratio_Reduce(lhs, dest);
   }
 
   return success;
@@ -200,19 +230,18 @@ bool atb_Ratio_Compare(struct atb_Ratio lhs, struct atb_Ratio rhs,
                        int *const dest) {
   assert(dest != NULL);
 
-  bool success = (atb_Ratio_Div(lhs, rhs, &lhs) ||
-                  (atb_Ratio_Reduce(lhs, &lhs) && atb_Ratio_Reduce(rhs, &rhs) &&
-                   atb_Ratio_Div(lhs, rhs, &lhs)));
+  /* a/b <=> c/d  <=>  a*d <=> c*b (for b, d > 0). Both products are
+   * u32 * u32, which always fit in a u64: this never overflows. */
+  const uint64_t l = (uint64_t)lhs.num * (uint64_t)rhs.den;
+  const uint64_t r = (uint64_t)rhs.num * (uint64_t)lhs.den;
 
-  if (success) {
-    if (lhs.num == lhs.den) {
-      *dest = K_ATB_CMP_EQUAL;
-    } else if (lhs.num > lhs.den) {
-      *dest = K_ATB_CMP_GREATER;
-    } else {
-      *dest = K_ATB_CMP_LESS;
-    }
+  if (l == r) {
+    *dest = K_ATB_CMP_EQUAL;
+  } else if (l > r) {
+    *dest = K_ATB_CMP_GREATER;
+  } else {
+    *dest = K_ATB_CMP_LESS;
   }
 
-  return success;
+  return true;
 }

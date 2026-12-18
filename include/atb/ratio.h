@@ -1,3 +1,8 @@
+/*
+ * Copyright 2026 arthoolbox-c contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #pragma once
 
 #include <stdbool.h>
@@ -13,13 +18,26 @@ extern "C" {
 /// Underlying integer type used within a atb_Ratio
 typedef uint32_t atb_Ratio_elem_t;
 
+/* The arithmetic in src/atb/ratio.c is hardcoded to the '_u32' variants of
+ * atb/ints.h: fail loudly at compile time if 'atb_Ratio_elem_t' is ever
+ * changed, rather than silently truncating every computation. */
+#if defined(__cplusplus)
+static_assert(sizeof(atb_Ratio_elem_t) == sizeof(uint32_t) &&
+                  (atb_Ratio_elem_t)-1 > 0,
+              "atb_Ratio_elem_t must be a 32-bit unsigned integer type");
+#else
+_Static_assert(sizeof(atb_Ratio_elem_t) == sizeof(uint32_t) &&
+                   (atb_Ratio_elem_t)-1 > 0,
+               "atb_Ratio_elem_t must be a 32-bit unsigned integer type");
+#endif
+
 /**
- *  \brief Contains a ratio reprensted by 2 UNSIGNED integers
+ *  \brief Contains a ratio represented by 2 UNSIGNED integers
  *  \note Ratio's can't be NEGATIVE
  */
 struct atb_Ratio {
   atb_Ratio_elem_t num; /*!< The numerator of the ratio */
-  atb_Ratio_elem_t den; /*!< The denumerator of the ratio */
+  atb_Ratio_elem_t den; /*!< The denominator of the ratio */
 };
 
 /* Format string helper ****************************************************/
@@ -65,12 +83,15 @@ struct atb_Ratio {
 #define K_ATB_RATIO_INIT_GIGA K_ATB_RATIO_INIT_(1000000000)
 #define K_ATB_RATIO_INIT_NANO K_ATB_RATIO_INIT_1_(1000000000)
 
-/* Requires 'atb_Ratio_elem_t' to be at least 64 bits */
-#define K_ATB_RATIO_INIT_TERA K_ATB_RATIO_INIT_(1000000000000)
-#define K_ATB_RATIO_INIT_PICO K_ATB_RATIO_INIT_1_(1000000000000)
+/* Requires 'atb_Ratio_elem_t' to be at least 64 bits.
+ * Disabled: 'atb_Ratio_elem_t' is currently uint32_t, so these constants
+ * would silently overflow/truncate. Re-enable when the element type is
+ * at least 64 bits. */
+/* #define K_ATB_RATIO_INIT_TERA K_ATB_RATIO_INIT_(1000000000000) */
+/* #define K_ATB_RATIO_INIT_PICO K_ATB_RATIO_INIT_1_(1000000000000) */
 
-#define K_ATB_RATIO_INIT_PERA K_ATB_RATIO_INIT_(1000000000000000)
-#define K_ATB_RATIO_INIT_FEMPTO K_ATB_RATIO_INIT_1_(1000000000000000)
+/* #define K_ATB_RATIO_INIT_PETA K_ATB_RATIO_INIT_(1000000000000000) */
+/* #define K_ATB_RATIO_INIT_FEMTO K_ATB_RATIO_INIT_1_(1000000000000000) */
 
 /// Compound literal of a ratio corresponding to n:1
 #define K_ATB_RATIO_(n) (struct atb_Ratio) K_ATB_RATIO_INIT_(n)
@@ -103,8 +124,8 @@ struct atb_Ratio {
 /* #define K_ATB_RATIO_TERA (struct atb_Ratio) K_ATB_RATIO_INIT_TERA */
 /* #define K_ATB_RATIO_PICO (struct atb_Ratio) K_ATB_RATIO_INIT_PICO */
 
-/* #define K_ATB_RATIO_PERA (struct atb_Ratio) K_ATB_RATIO_INIT_PERA */
-/* #define K_ATB_RATIO_FEMPTO (struct atb_Ratio) K_ATB_RATIO_INIT_FEMPTO */
+/* #define K_ATB_RATIO_PETA (struct atb_Ratio) K_ATB_RATIO_INIT_PETA */
+/* #define K_ATB_RATIO_FEMTO (struct atb_Ratio) K_ATB_RATIO_INIT_FEMTO */
 
 /* Conversion **************************************************************/
 
@@ -147,17 +168,22 @@ double atb_Ratio_Tof64(struct atb_Ratio ratio) ATB_PUBLIC;
 /**
  *  \brief Safely apply the given \a ratio to \a value
  *
- *  \note Prevent overflows/underflows
+ *  \note The result is computed as floor(value * ratio.num / ratio.den)
+ *        (multiply-first, like atb_Ratio_APPLY). The computation is exact:
+ *        intermediate results never overflow, so the returned value does not
+ *        depend on the order of the operations.
  *
- *  \param[in] ratio Ratio we wish to aplly
+ *  \param[in] ratio Ratio we wish to apply
  *  \param[in] value Value we wish to transform using ratio
  *  \param[out] dest Ptr to the value where the result is stored
  *
  *  \pre ratio.den != 0
  *  \pre dest != NULL
  *
- *  \return bool True applying the ratio succeed. False when an
- *          overflows/underflows occured, with dest left unchanged.
+ *  \return bool True when applying the ratio succeed, i.e. when the exact
+ *          result floor(value * ratio.num / ratio.den) fits in the
+ *          destination type. False when this true result overflows the
+ *          destination type, with dest left unchanged.
  */
 bool atb_Ratio_Apply_u64(struct atb_Ratio ratio, uint64_t value,
                          uint64_t *const dest) ATB_PUBLIC;
@@ -177,7 +203,9 @@ bool atb_Ratio_Apply_u8(struct atb_Ratio ratio, uint8_t value,
  *
  *  \pre dest != NULL
  *
- *  \return Always true.
+ *  \return bool True when the inversion succeeded. False when ratio.num == 0:
+ *          inverting zero would produce an invalid ratio (den == 0), and dest
+ *          is left unchanged.
  */
 bool atb_Ratio_Inv(struct atb_Ratio ratio,
                    struct atb_Ratio *const dest) ATB_PUBLIC;
@@ -208,8 +236,15 @@ bool atb_Ratio_Reduce(struct atb_Ratio ratio,
  *  \warning Having one of the inputs with a `.den = 0` is not checked and
  *           doesn't trigger any error
  *
+ *  \note atb_Ratio_Div additionally returns False when `rhs.num == 0`:
+ *        dividing by zero would produce an invalid ratio (den == 0).
+ *
  *  \returns True when the computation succeed. False when computing this new
- *           ratio would OVERFLOWS/UNDERFLOWS the underlying integer type.
+ *           ratio would OVERFLOWS/UNDERFLOWS the underlying integer type, or
+ *           when the computation is undefined (see notes above).
+ *
+ *  \note The result is reduced (e.g. 2/4 is stored as 1/2) before being
+ *        stored in dest. (Div inherits this from Mul.)
  */
 bool atb_Ratio_Add(struct atb_Ratio lhs, struct atb_Ratio rhs,
                    struct atb_Ratio *const dest) ATB_PUBLIC;
@@ -229,8 +264,12 @@ bool atb_Ratio_Div(struct atb_Ratio lhs, struct atb_Ratio rhs,
  *  \param[in] lhs, rhs Both ratios we wish to compare
  *  \param[out] dest The result of the comparison, if succeeded
  *
- *  \return True when the comparison succeeded (no overflows/underflows...).
- *          False otherwise, and dest is left unchanged.
+ *  \return Always true: the comparison is done by cross-multiplying in 64
+ *          bits (lhs.num * rhs.den vs rhs.num * lhs.den), which can't
+ *          overflow. Zero numerators are compared normally (0/1 == 0/5).
+ *
+ *  \warning Having one of the inputs with a `.den = 0` is not checked and
+ *           doesn't trigger any error
  *
  *  \pre dest != NULL
  */
@@ -241,10 +280,10 @@ bool atb_Ratio_Compare(struct atb_Ratio lhs, struct atb_Ratio rhs,
 /**
  * \returns bool True when \a lhs is [Eq, Ne, Lt, Gt, Le, Ge] than \a rhs.
  *
- * \param[in] lhs, rhs timespec we wish to compare
+ * \param[in] lhs, rhs ratio we wish to compare
  *
- * \warning Also returns FALSE when the comparison canno't be performed due to
- *          overflows/undeflows
+ * \warning Also returns FALSE when the comparison cannot be performed due to
+ *          overflows/underflows
  *
  * \note
  * \li Eq = Equals (lhs == rhs)

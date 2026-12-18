@@ -1,8 +1,11 @@
-cmake_minimum_required(VERSION 3.15)
+# Copyright 2026 arthoolbox-c contributors
+# SPDX-License-Identifier: Apache-2.0
+
+cmake_minimum_required(VERSION 3.24)
 
 project(atb
   VERSION 0.0.1
-  DESCRIPTION "C general purpose usefull code lib/snippets"
+  DESCRIPTION "C general purpose useful code lib/snippets"
   LANGUAGES C
 )
 
@@ -24,14 +27,14 @@ string(COMPARE
 # https://cmake.org/cmake/help/latest/module/GNUInstallDirs.html
 include(GNUInstallDirs)
 
-# cmake_print_variables()
+# common_print_variables() (wraps cmake_print_variables)
 include(CMakePrintHelpers)
 
 # Enables other projects to depend on us, using find_package()
 # configure_package_config_file() and write_basic_package_version_file()
 include(CMakePackageConfigHelpers)
 
-# Common usefull cmake macros/functions...
+# Common useful cmake macros/functions...
 include(cmake/common.cmake)
 
 if(${PROJECT_PREFIX}_IS_TOP_LEVEL)
@@ -42,27 +45,27 @@ endif()
 #                            GLOBAL USEFULL OPTIONS                           #
 ###############################################################################
 # Dump PROJECT related infos
-cmake_print_variables(PROJECT_NAME)
-cmake_print_variables(PROJECT_PREFIX)
-cmake_print_variables(PROJECT_DESCRIPTION)
-cmake_print_variables(PROJECT_VERSION)
+common_print_variables(PROJECT_NAME)
+common_print_variables(PROJECT_PREFIX)
+common_print_variables(PROJECT_DESCRIPTION)
+common_print_variables(PROJECT_VERSION)
 
 # C STANDARD ################################################################
 set(CMAKE_C_STANDARD 11)
-cmake_print_variables(CMAKE_C_STANDARD)
+common_print_variables(CMAKE_C_STANDARD)
 
 set(CMAKE_C_STANDARD_REQUIRED True)
-cmake_print_variables(CMAKE_C_STANDARD_REQUIRED)
+common_print_variables(CMAKE_C_STANDARD_REQUIRED)
 
 # CMAKE_INSTALL_PREFIX ########################################################
 # Just print it for the user, do not enforce it since default value is GOOD
-cmake_print_variables(CMAKE_INSTALL_PREFIX)
+common_print_variables(CMAKE_INSTALL_PREFIX)
 
 # BUILD_TYPE ##################################################################
 if(${PROJECT_PREFIX}_IS_TOP_LEVEL)
   common_warn_build_type(DEFAULT Release)
 endif()
-cmake_print_variables(CMAKE_BUILD_TYPE)
+common_print_variables(CMAKE_BUILD_TYPE)
 
 # BUILD_SHARED_LIBS ###########################################################
 # When not defined, add a hint to user that this exists (already OFF by default)
@@ -70,7 +73,7 @@ if(${PROJECT_PREFIX}_IS_TOP_LEVEL AND NOT DEFINED BUILD_SHARED_LIBS)
   message(STATUS "BUILD_SHARED_LIBS not defined -> defaulting to OFF")
   option(BUILD_SHARED_LIBS "Create shared libs (.so/.dll)" OFF)
 endif()
-cmake_print_variables(BUILD_SHARED_LIBS)
+common_print_variables(BUILD_SHARED_LIBS)
 
 ###############################################################################
 #                           PROJET SPECIFIC OPTIONS                           #
@@ -88,14 +91,38 @@ option(${PROJECT_PREFIX}_ENABLE_TESTING
   "Enable unittests for project \"${PROJECT_PREFIX}\""
   ${_default_testing}
 )
-cmake_print_variables(${PROJECT_PREFIX}_ENABLE_TESTING)
+common_print_variables(${PROJECT_PREFIX}_ENABLE_TESTING)
 
 # ENABLE_INSTALL ##############################################################
 option(${PROJECT_PREFIX}_ENABLE_INSTALL
   "Generate install target for \"${PROJECT_PREFIX}\""
   ${${PROJECT_PREFIX}_IS_TOP_LEVEL}
 )
-cmake_print_variables(${PROJECT_PREFIX}_ENABLE_INSTALL)
+common_print_variables(${PROJECT_PREFIX}_ENABLE_INSTALL)
+
+# ENABLE_SANITIZERS ###########################################################
+# Build EVERYTHING in this project (the C library AND the unit-tests) with
+# address/undefined-behavior sanitizers (GNU/Clang compilers only). Useful given
+# the library does manual memory management. Declared here, before
+# add_subdirectory(src), so that the directory-level options below also apply to
+# the library under test (and not only to the test executable).
+option(${PROJECT_PREFIX}_ENABLE_SANITIZERS
+  "Build \"${PROJECT_PREFIX}\" (lib + unit-tests) with -fsanitize=address,undefined (GNU/Clang only)"
+  OFF
+)
+common_print_variables(${PROJECT_PREFIX}_ENABLE_SANITIZERS)
+
+if(${PROJECT_PREFIX}_ENABLE_SANITIZERS)
+  add_compile_options(
+    $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-fsanitize=address,undefined>
+    $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-fno-omit-frame-pointer>
+    $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-fsanitize=address,undefined>
+    $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang,AppleClang>:-fno-omit-frame-pointer>
+  )
+  add_link_options(
+    $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-fsanitize=address,undefined>
+  )
+endif()
 
 ###############################################################################
 #                                 CONFIG FILES                                #

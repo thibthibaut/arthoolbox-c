@@ -1,8 +1,14 @@
+/*
+ * Copyright 2026 arthoolbox-c contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #pragma once
 
-#include <stdbool.h> /* bool */
-#include <stdint.h>  /* int64_t */
-#include <time.h>    /* timespec */
+#include <inttypes.h> /* PRId64 */
+#include <stdbool.h>  /* bool */
+#include <stdint.h>   /* int64_t */
+#include <time.h>     /* timespec */
 
 #include "atb/compare.h"
 #include "atb/export.h"
@@ -14,10 +20,13 @@ extern "C" {
 
 /* Format string helper ****************************************************/
 
-#define K_ATB_TIMESPEC_FMT_RAW "{.tv_sec=%li, .tv_nsec=%li}"
-#define K_ATB_TIMESPEC_FMT "%li.%.9li"
+/* Use <inttypes.h> PRId64 + (int64_t) casts so that the format matches the
+ * argument types on every platform, regardless of how time_t/long are
+ * defined (e.g. time_t is __int64 on Windows, not long). */
+#define K_ATB_TIMESPEC_FMT_RAW "{.tv_sec=%" PRId64 ", .tv_nsec=%" PRId64 "}"
+#define K_ATB_TIMESPEC_FMT "%" PRId64 ".%.9" PRId64
 
-#define atb_timespec_FMT_VA_ARG(ts) (ts).tv_sec, (ts).tv_nsec
+#define atb_timespec_FMT_VA_ARG(ts) (int64_t)(ts).tv_sec, (int64_t)(ts).tv_nsec
 
 /* Pre-defined time related ratios *******************************************/
 
@@ -57,16 +66,23 @@ extern "C" {
  *  \param[in] stamp An integer corresponding to the raw timestamp
  *  \param[in] to_sec An atb_Ratio to seconds of the given timestamp
  *
- *  \warning Arguments SHOULDN'T have any side effect
- *  \warning This is UNSAFE, i.e. no overflows/underflows checks are performed
+ *  \warning Arguments are evaluated multiple times and SHOULDN'T have any
+ *           side effect
+ *  \warning This is UNSAFE, i.e. no overflows/underflows checks are performed:
+ *           the intermediate product (stamp) * (to_sec).num can overflow (in
+ *           which case both tv_sec and tv_nsec are wrong). The tv_nsec
+ *           computation itself cannot overflow: the remainder
+ *           ((stamp) * (to_sec).num) % (to_sec).den is always < (to_sec).den
+ *           (<= UINT32_MAX), so scaling it by 10^9 in 64 bits is exact and
+ *           the result is always < 10^9, i.e. a valid tv_nsec.
  *
  *  \return struct timespec A timespec created from the given stamp/ratio
  */
-#define atb_timespec_INIT_FROM(stamp, to_sec)                 \
-  {                                                           \
-      .tv_sec = atb_Ratio_APPLY((to_sec), (stamp)),           \
-      .tv_nsec = ((((stamp) * (to_sec).num) % (to_sec).den) * \
-                  atb_Ratio_APPLY((to_sec), K_ATB_NS.den)),   \
+#define atb_timespec_INIT_FROM(stamp, to_sec)                                 \
+  {                                                                           \
+      .tv_sec = atb_Ratio_APPLY((to_sec), (stamp)),                           \
+      .tv_nsec = (long)((uint64_t)(((stamp) * (to_sec).num) % (to_sec).den) * \
+                        K_ATB_NS.den / (to_sec).den),                         \
   }
 
 /**

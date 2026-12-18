@@ -1,26 +1,59 @@
+/*
+ * Copyright 2026 arthoolbox-c contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #include "atb/time.h"
 
 #include <assert.h>
 #include <stdlib.h> /* labs */
 
-static bool stamp_ToNs(uint64_t stamp, struct atb_Ratio to_sec,
-                       uint64_t *const dest) {
+#include "atb/ints.h"
+
+/* Compute the 'sec'/'nsec' of a stamp whose ratio to seconds is NOT an exact
+ * integer (e.g. {3, 2} == 1.5 second per stamp, or any sub-second ratio such
+ * as {1, 1000}).
+ *
+ * The result is derived from the total nanoseconds:
+ *   total_ns = stamp * to_sec * K_ATB_NS.den
+ *   sec      = total_ns / K_ATB_NS.den
+ *   nsec     = total_ns % K_ATB_NS.den
+ *
+ * 'total_ns' itself is never materialized (it could overflow uint64_t even
+ * when 'sec'/'nsec' are representable). Splitting
+ * 'stamp = (quotient * to_sec.den) + remainder' gives:
+ *   stamp * to_sec.num = (quotient * to_sec.num) * to_sec.den
+ *                        + (remainder * to_sec.num)
+ * so every intermediate computation fits in a uint64_t: 'remainder' and
+ * 'to_sec.num' are both at most 32 bits wide, thus 'remainder * to_sec.num'
+ * fits in 64 bits, and so does
+ * '(remainder * to_sec.num) % to_sec.den * K_ATB_NS.den'.
+ *
+ * \return True when the computation succeeds. False on overflow, with sec
+ *         and nsec left unchanged.
+ */
+static bool stamp_ToTimespec(uint64_t stamp, struct atb_Ratio to_sec,
+                             uint64_t *const sec, uint64_t *const nsec) {
   assert(to_sec.den != 0);
-  assert(dest != NULL);
+  assert(sec != NULL);
+  assert(nsec != NULL);
 
-  bool success = true;
-  int cmp;
+  bool success = false;
+  uint64_t out_sec = 0;
+  uint64_t rem_num = 0;
+  uint64_t rem_ns = 0;
 
-  if (!atb_Ratio_Compare(to_sec, K_ATB_NS, &cmp)) {
-    success = false;
-  } else if (cmp != K_ATB_CMP_EQUAL) {
-    success = atb_Ratio_Div(to_sec, K_ATB_NS, &(to_sec)) &&
-              atb_Ratio_Reduce(to_sec, &(to_sec)) &&
-              atb_Ratio_Apply_u64(to_sec, stamp, &(stamp));
-  }
+  const uint64_t quotient = stamp / to_sec.den;
+  const uint64_t remainder = stamp % to_sec.den;
 
-  if (success) {
-    *dest = stamp;
+  /* Computed into locals: sec/nsec are only written on success */
+  if (atb_Mul_Safely_u64(quotient, to_sec.num, &out_sec) &&
+      atb_Mul_Safely_u64(remainder, to_sec.num, &rem_num) &&
+      atb_Add_Safely_u64(out_sec, rem_num / to_sec.den, &out_sec) &&
+      atb_Mul_Safely_u64(rem_num % to_sec.den, K_ATB_NS.den, &rem_ns)) {
+    *sec = out_sec;
+    *nsec = rem_ns / to_sec.den;
+    success = true;
   }
 
   return success;
@@ -36,21 +69,31 @@ bool atb_timespec_Set(struct timespec *const self, uint64_t stamp,
   uint64_t nsec = 0;
 
   if (atb_Ratio_Ge(to_sec, K_ATB_RATIO_1)) {
-    if (atb_Ratio_Apply_u64(to_sec, stamp, &sec)) {
-      nsec = 0;
+    if ((to_sec.num % to_sec.den) == 0) {
+      /* Exact integer ratio: the stamp only carries whole seconds */
+      if (atb_Ratio_Apply_u64(to_sec, stamp, &sec)) {
+        nsec = 0;
+        success = true;
+      }
+    } else if (stamp_ToTimespec(stamp, to_sec, &sec, &nsec)) {
+      /* Non-integer ratio: keep the fractional part */
       success = true;
     }
-  } else if (stamp_ToNs(stamp, to_sec, &stamp)) {
-    sec = stamp / K_ATB_NS.den;
-    nsec = stamp % K_ATB_NS.den;
+  } else if (stamp_ToTimespec(stamp, to_sec, &sec, &nsec)) {
+    /* Sub-second ratio: same exact decomposition, no total-ns intermediate
+     * (which used to overflow, either in u32 for num >= 5 or in u64 for large
+     * stamps whose sec/nsec are still representable) */
     success = true;
   }
 
   if (success) {
-    __typeof__(self->tv_sec) casted_sec = (__typeof__(self->tv_sec))sec;
+    /* C11 guarantees 'struct timespec { time_t tv_sec; long tv_nsec; }',
+     * so the member types can be named directly instead of relying on the
+     * GNU '__typeof__' extension. */
+    time_t casted_sec = (time_t)sec;
     if ((casted_sec >= 0) && ((uint64_t)casted_sec == sec)) {
       self->tv_sec = casted_sec;
-      self->tv_nsec = (__typeof__(self->tv_nsec))nsec;
+      self->tv_nsec = (long)nsec;
     } else {
       success = false;
     }

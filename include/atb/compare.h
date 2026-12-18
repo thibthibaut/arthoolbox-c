@@ -1,7 +1,13 @@
+/*
+ * Copyright 2026 arthoolbox-c contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #pragma once
 
-#include <assert.h> /* static_assert() */
 #include <stdbool.h>
+
+#include "internal/macro.h" /* ATB_INTERNAL_SEMICOLON_NEEDED_HERE */
 
 #if defined(__cplusplus)
 extern "C" {
@@ -17,6 +23,9 @@ typedef enum {
 /// Three-way comparison for primitive scalar types without subtraction
 /// overflow. Evaluates to K_ATB_CMP_LESS (-1), K_ATB_CMP_EQUAL (0), or
 /// K_ATB_CMP_GREATER (1).
+///
+/// \warning 'lhs' and 'rhs' are each evaluated up to TWO times: they
+///          SHOULDN'T have any side effects.
 #define ATB_CMP_PRIM(lhs, rhs) ((atb_Cmp_t)(((lhs) > (rhs)) - ((lhs) < (rhs))))
 
 /// Normalize any C three-way int (<0, 0, >0) into atb_Cmp_t (-1, 0, 1).
@@ -38,8 +47,8 @@ static inline atb_Cmp_t atb_Cmp_FromInt(int cmp) {
  *  \pre The function `<PREFIX>Eq(T, T) -> bool` is declared
  */
 #define ATB_CMP_DEFINE_FROM_EQ(SPECIFIER, PREFIX, T)                        \
-  SPECIFIER bool PREFIX##Ne(T lhs, T rhs) { return !PREFIX##Eq(rhs, lhs); } \
-  static_assert(true, "SEMI-COLON NEEDED HERE")
+  SPECIFIER bool PREFIX##Ne(T lhs, T rhs) { return !PREFIX##Eq(lhs, rhs); } \
+  ATB_INTERNAL_SEMICOLON_NEEDED_HERE
 
 /**
  *  \brief Define 'Is Equal' function `FooEq(lhs, rhs) -> bool` using the
@@ -56,7 +65,7 @@ static inline atb_Cmp_t atb_Cmp_FromInt(int cmp) {
  */
 #define ATB_CMP_DEFINE_FROM_NE(SPECIFIER, PREFIX, T)                        \
   SPECIFIER bool PREFIX##Eq(T lhs, T rhs) { return !PREFIX##Ne(lhs, rhs); } \
-  static_assert(true, "SEMI-COLON NEEDED HERE")
+  ATB_INTERNAL_SEMICOLON_NEEDED_HERE
 
 /**
  *  \brief Define Lt, Ge, Le comparison functions  using the already
@@ -75,7 +84,7 @@ static inline atb_Cmp_t atb_Cmp_FromInt(int cmp) {
   SPECIFIER bool PREFIX##Lt(T lhs, T rhs) { return PREFIX##Gt(rhs, lhs); }  \
   SPECIFIER bool PREFIX##Le(T lhs, T rhs) { return !PREFIX##Gt(lhs, rhs); } \
   SPECIFIER bool PREFIX##Ge(T lhs, T rhs) { return !PREFIX##Lt(lhs, rhs); } \
-  static_assert(true, "SEMI-COLON NEEDED HERE")
+  ATB_INTERNAL_SEMICOLON_NEEDED_HERE
 
 /**
  *  \brief Define Gt, Ge, Le comparison functions using the already
@@ -94,7 +103,7 @@ static inline atb_Cmp_t atb_Cmp_FromInt(int cmp) {
   SPECIFIER bool PREFIX##Gt(T lhs, T rhs) { return PREFIX##Lt(rhs, lhs); }  \
   SPECIFIER bool PREFIX##Le(T lhs, T rhs) { return !PREFIX##Gt(lhs, rhs); } \
   SPECIFIER bool PREFIX##Ge(T lhs, T rhs) { return !PREFIX##Lt(lhs, rhs); } \
-  static_assert(true, "SEMI-COLON NEEDED HERE")
+  ATB_INTERNAL_SEMICOLON_NEEDED_HERE
 
 /**
  *  \brief Define Lt, Gt, Le comparison functions  using the already
@@ -113,7 +122,7 @@ static inline atb_Cmp_t atb_Cmp_FromInt(int cmp) {
   SPECIFIER bool PREFIX##Lt(T lhs, T rhs) { return !PREFIX##Ge(lhs, rhs); } \
   SPECIFIER bool PREFIX##Gt(T lhs, T rhs) { return PREFIX##Lt(rhs, lhs); }  \
   SPECIFIER bool PREFIX##Le(T lhs, T rhs) { return !PREFIX##Gt(lhs, rhs); } \
-  static_assert(true, "SEMI-COLON NEEDED HERE")
+  ATB_INTERNAL_SEMICOLON_NEEDED_HERE
 
 /**
  *  \brief Define Lt, Gt, Ge comparison functions using the already
@@ -132,7 +141,7 @@ static inline atb_Cmp_t atb_Cmp_FromInt(int cmp) {
   SPECIFIER bool PREFIX##Gt(T lhs, T rhs) { return !PREFIX##Le(lhs, rhs); } \
   SPECIFIER bool PREFIX##Lt(T lhs, T rhs) { return PREFIX##Gt(rhs, lhs); }  \
   SPECIFIER bool PREFIX##Ge(T lhs, T rhs) { return !PREFIX##Lt(lhs, rhs); } \
-  static_assert(true, "SEMI-COLON NEEDED HERE")
+  ATB_INTERNAL_SEMICOLON_NEEDED_HERE
 
 /**
  *  \brief Declare ALL comparison functions (Eq, Ne, Gt, Lt, ...)
@@ -209,7 +218,7 @@ static inline atb_Cmp_t atb_Cmp_FromInt(int cmp) {
     return PREFIX##Compare(lhs, rhs) <= 0;                    \
   }                                                           \
                                                               \
-  static_assert(true, "SEMI-COLON NEEDED HERE")
+  ATB_INTERNAL_SEMICOLON_NEEDED_HERE
 
 /**
  *  \brief Define ALL comparison functions (Eq, Ne, Gt, Lt, Gt, Ge) using the
@@ -260,7 +269,7 @@ static inline atb_Cmp_t atb_Cmp_FromInt(int cmp) {
     return PREFIX##Compare(lhs, rhs, &res) && (res <= 0);         \
   }                                                               \
                                                                   \
-  static_assert(true, "SEMI-COLON NEEDED HERE")
+  ATB_INTERNAL_SEMICOLON_NEEDED_HERE
 
 #if defined(__cplusplus)
 } /* extern "C" */

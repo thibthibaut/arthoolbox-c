@@ -1,3 +1,6 @@
+// Copyright 2026 arthoolbox-c contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include "test_span_string.hpp"
 
 #include <iomanip>
@@ -84,6 +87,11 @@ TEST(AtbSpanStringTest, StartsWith) {
 
   EXPECT_FALSE(atb_StrView_StartsWith(atb_StrView_From_StrLiteral("Coucou"),
                                       atb_StrView_From_StrLiteral("")));
+
+  // Documented: an empty prefix always returns false (unlike C++20
+  // std::string::starts_with), even when str is empty too.
+  EXPECT_FALSE(atb_StrView_StartsWith(atb_StrView_From_StrLiteral(""),
+                                      atb_StrView_From_StrLiteral("")));
 }
 
 TEST(AtbSpanStringDeathTest, EndsWith) {
@@ -129,6 +137,11 @@ TEST(AtbSpanStringTest, EndsWith) {
                                     atb_StrView_From_StrLiteral("Co ")));
 
   EXPECT_FALSE(atb_StrView_EndsWith(atb_StrView_From_StrLiteral("Chocolatine"),
+                                    atb_StrView_From_StrLiteral("")));
+
+  // Documented: an empty suffix always returns false (unlike C++20
+  // std::string::ends_with), even when str is empty too.
+  EXPECT_FALSE(atb_StrView_EndsWith(atb_StrView_From_StrLiteral(""),
                                     atb_StrView_From_StrLiteral("")));
 }
 
@@ -198,6 +211,13 @@ TEST(AtbSpanStringTest, Find) {
   EXPECT_FALSE(atb_StrView_Find(atb_StrView_From_StrLiteral("Chocolatine"),
                                 atb_StrView_From_StrLiteral(""), &offset));
   EXPECT_EQ(offset, 20);
+
+  // Documented: an empty needle is never found (unlike C++20
+  // std::string::find), even in an empty string; where is left untouched.
+  offset = 20;
+  EXPECT_FALSE(atb_StrView_Find(atb_StrView_From_StrLiteral(""),
+                                atb_StrView_From_StrLiteral(""), &offset));
+  EXPECT_EQ(offset, 20);
 }
 
 TEST(AtbSpanStringDeathTest, RFind) {
@@ -264,6 +284,13 @@ TEST(AtbSpanStringTest, RFind) {
 
   offset = 20;
   EXPECT_FALSE(atb_StrView_RFind(atb_StrView_From_StrLiteral("Chocolatine"),
+                                 atb_StrView_From_StrLiteral(""), &offset));
+  EXPECT_EQ(offset, 20);
+
+  // Documented: an empty needle is never found (unlike C++20
+  // std::string::rfind), even in an empty string; where is left untouched.
+  offset = 20;
+  EXPECT_FALSE(atb_StrView_RFind(atb_StrView_From_StrLiteral(""),
                                  atb_StrView_From_StrLiteral(""), &offset));
   EXPECT_EQ(offset, 20);
 }
