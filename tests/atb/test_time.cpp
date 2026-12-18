@@ -170,6 +170,33 @@ TEST(AtbTimeTest, Set) {
   EXPECT_TRUE(atb_timespec_Set(&ts, 3, {4, 2}));
   EXPECT_THAT(ts, FieldsMatch(timespec{6, 0}));
 
+  // Sub-second ratios whose ns conversion used to overflow uint32_t
+  // (num * 10^9 > UINT32_MAX, i.e. num >= 5). num <= 4 already worked
+  // (4 * 10^9 < UINT32_MAX) and must keep working.
+  ts = {-1, -1};
+  EXPECT_TRUE(atb_timespec_Set(&ts, 1, {3, 1000})); // 3 ms
+  EXPECT_THAT(ts, FieldsMatch(timespec{0, 3'000'000}));
+
+  ts = {-1, -1};
+  EXPECT_TRUE(atb_timespec_Set(&ts, 1, {4, 1000})); // 4 ms (u32 boundary)
+  EXPECT_THAT(ts, FieldsMatch(timespec{0, 4'000'000}));
+
+  ts = {-1, -1};
+  EXPECT_TRUE(atb_timespec_Set(&ts, 1, {5, 1000})); // 5 ms
+  EXPECT_THAT(ts, FieldsMatch(timespec{0, 5'000'000}));
+
+  ts = {-1, -1};
+  EXPECT_TRUE(atb_timespec_Set(&ts, 1, {10, 1000})); // 10 ms
+  EXPECT_THAT(ts, FieldsMatch(timespec{0, 10'000'000}));
+
+  ts = {-1, -1};
+  EXPECT_TRUE(atb_timespec_Set(&ts, 3, {5, 1000})); // 15 ms
+  EXPECT_THAT(ts, FieldsMatch(timespec{0, 15'000'000}));
+
+  ts = {-1, -1};
+  EXPECT_TRUE(atb_timespec_Set(&ts, 500, {5, 1000})); // 2.5 s
+  EXPECT_THAT(ts, FieldsMatch(timespec{2, 500'000'000}));
+
   // Succeeds: UINT64_MAX nanoseconds is ~584.9 years, which fits in 64-bit
   // time_t
   if constexpr (sizeof(ts.tv_sec) >= sizeof(int64_t)) {
@@ -191,30 +218,49 @@ TEST(AtbTimeTest, Set) {
       atb_timespec_Set(&ts, std::numeric_limits<uint64_t>::max(), {3, 2}));
   EXPECT_THAT(ts, FieldsMatch(timespec{-1, -1}));
 
-  // Failure (< 1s ratio -> exercises stamp_ToNs overflow)
-  ts = {-1, -1};
-  EXPECT_FALSE(
-      atb_timespec_Set(&ts, std::numeric_limits<uint64_t>::max(), K_ATB_MS));
-  EXPECT_THAT(ts, FieldsMatch(timespec{-1, -1}));
+  // Large stamps with a < 1s ratio: these used to fail (the total ns
+  // overflowed uint64_t) although sec/nsec fit in a 64-bit time_t.
+  if constexpr (sizeof(ts.tv_sec) >= sizeof(int64_t)) {
+    ts = {-1, -1};
+    EXPECT_TRUE(
+        atb_timespec_Set(&ts, std::numeric_limits<uint64_t>::max(), K_ATB_MS));
+    EXPECT_THAT(ts, FieldsMatch(timespec{18446744073709551, 615'000'000}));
 
-  ts = {-1, -1};
-  EXPECT_FALSE(
-      atb_timespec_Set(&ts, std::numeric_limits<uint64_t>::max(), K_ATB_US));
-  EXPECT_THAT(ts, FieldsMatch(timespec{-1, -1}));
+    ts = {-1, -1};
+    EXPECT_TRUE(
+        atb_timespec_Set(&ts, std::numeric_limits<uint64_t>::max(), K_ATB_US));
+    EXPECT_THAT(ts, FieldsMatch(timespec{18446744073709, 551'615'000}));
 
-  // Failure (< 1s ratio -> exercises stamp_ToNs Ratio_Compare/Div u32 overflow:
-  // 5 * 1'000'000'000 > UINT32_MAX)
+    // Exact, not a divide-first approximation (which would be ~0.98s off:
+    // {8149072528, 800000000})
+    ts = {-1, -1};
+    EXPECT_TRUE(
+        atb_timespec_Set(&ts, 5'000'000'000'000'000'000u,
+                         atb_Ratio{7, std::numeric_limits<uint32_t>::max()}));
+    EXPECT_THAT(ts, FieldsMatch(timespec{8149072529, 782'790'814}));
+
+    // 3/4 ns per stamp: the remainder is kept (divide-first would be 2ns off)
+    ts = {-1, -1};
+    EXPECT_TRUE(atb_timespec_Set(&ts, std::numeric_limits<uint64_t>::max(),
+                                 atb_Ratio{3, 4'000'000'000u}));
+    EXPECT_THAT(ts, FieldsMatch(timespec{13835058055, 282'163'711}));
+  }
+
+  // 5/UINT32_MAX s ~= 1.16 ns -> truncated to 1 ns.
+  // Used to fail: stamp_ToNs computed the ns conversion in uint32_t
+  // (5 * 1'000'000'000 > UINT32_MAX in Ratio_Compare/Div).
   ts = {-1, -1};
-  EXPECT_FALSE(atb_timespec_Set(
+  EXPECT_TRUE(atb_timespec_Set(
       &ts, 1, atb_Ratio{5, std::numeric_limits<uint32_t>::max()}));
-  EXPECT_THAT(ts, FieldsMatch(timespec{-1, -1}));
+  EXPECT_THAT(ts, FieldsMatch(timespec{0, 1}));
 
-  // Failure (< 1s ratio -> exercises stamp_ToNs Ratio_Compare u32 overflow:
-  // gcd(7, UINT32_MAX) == 1, and 7 * 1'000'000'000 > UINT32_MAX)
+  // 7/UINT32_MAX s ~= 1.63 ns -> truncated to 1 ns.
+  // Used to fail: gcd(7, UINT32_MAX) == 1, so reducing the ratio could not
+  // prevent the uint32_t overflow (7 * 1'000'000'000 > UINT32_MAX).
   ts = {-1, -1};
-  EXPECT_FALSE(atb_timespec_Set(
+  EXPECT_TRUE(atb_timespec_Set(
       &ts, 1, atb_Ratio{7, std::numeric_limits<uint32_t>::max()}));
-  EXPECT_THAT(ts, FieldsMatch(timespec{-1, -1}));
+  EXPECT_THAT(ts, FieldsMatch(timespec{0, 1}));
 }
 
 TEST(AtbTimeDeathTest, Set) {

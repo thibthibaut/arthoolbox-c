@@ -5,31 +5,9 @@
 
 #include "atb/ints.h"
 
-static bool stamp_ToNs(uint64_t stamp, struct atb_Ratio to_sec,
-                       uint64_t *const dest) {
-  assert(to_sec.den != 0);
-  assert(dest != NULL);
-
-  bool success = true;
-  int cmp;
-
-  if (!atb_Ratio_Compare(to_sec, K_ATB_NS, &cmp)) {
-    success = false;
-  } else if (cmp != K_ATB_CMP_EQUAL) {
-    success = atb_Ratio_Div(to_sec, K_ATB_NS, &(to_sec)) &&
-              atb_Ratio_Reduce(to_sec, &(to_sec)) &&
-              atb_Ratio_Apply_u64(to_sec, stamp, &(stamp));
-  }
-
-  if (success) {
-    *dest = stamp;
-  }
-
-  return success;
-}
-
 /* Compute the 'sec'/'nsec' of a stamp whose ratio to seconds is NOT an exact
- * integer (e.g. {3, 2} == 1.5 second per stamp).
+ * integer (e.g. {3, 2} == 1.5 second per stamp, or any sub-second ratio such
+ * as {1, 1000}).
  *
  * The result is derived from the total nanoseconds:
  *   total_ns = stamp * to_sec * K_ATB_NS.den
@@ -96,9 +74,10 @@ bool atb_timespec_Set(struct timespec *const self, uint64_t stamp,
       /* Non-integer ratio: keep the fractional part */
       success = true;
     }
-  } else if (stamp_ToNs(stamp, to_sec, &stamp)) {
-    sec = stamp / K_ATB_NS.den;
-    nsec = stamp % K_ATB_NS.den;
+  } else if (stamp_ToTimespec(stamp, to_sec, &sec, &nsec)) {
+    /* Sub-second ratio: same exact decomposition, no total-ns intermediate
+     * (which used to overflow, either in u32 for num >= 5 or in u64 for large
+     * stamps whose sec/nsec are still representable) */
     success = true;
   }
 
